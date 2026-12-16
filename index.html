@@ -19,9 +19,11 @@
   .btn{background:var(--acc);color:#04201d;font-weight:700;cursor:pointer;border:0}
   .btn:disabled{opacity:.4;cursor:default}
   .hint{color:var(--dim);font-size:.85rem}
-  #bracket{display:flex;gap:1rem;overflow-x:auto;padding-bottom:1rem}
-  .round{min-width:210px;display:flex;flex-direction:column;justify-content:space-around;gap:.6rem}
-  .round h3{margin:0;font-size:.8rem;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  #bracket,#placement-bracket{position:relative;display:flex;align-items:flex-start;gap:1rem;overflow-x:auto;padding-bottom:1rem}
+  .round{position:relative;z-index:1;flex:0 0 210px;display:grid;align-content:start}
+  .round h3{position:absolute;top:0;left:0;margin:0;font-size:.8rem;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  .bracket-connectors{position:absolute;top:0;left:0;z-index:0;pointer-events:none;overflow:visible}
+  .bracket-connectors path{fill:none;stroke:var(--line);stroke-width:2}
   .game{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
   .game .lbl{font-size:.7rem;color:var(--dim);padding:.3rem .6rem;border-bottom:1px solid var(--line)}
   .t{display:flex;align-items:center;gap:.5rem;width:100%;background:none;border:0;color:var(--txt);padding:.5rem .6rem;text-align:left;font:inherit;cursor:pointer}
@@ -29,12 +31,12 @@
   .t img,.av{width:24px;height:24px;border-radius:50%;background:var(--line);flex:none}
   .t .sd{color:var(--dim);font-size:.75rem;width:1.2rem}
   .t .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .t .advance{color:var(--acc);font-size:.7rem;font-weight:700}
   .t.sel{background:rgba(0,206,184,.16);box-shadow:inset 3px 0 var(--acc)}
   .t.ok{background:rgba(0,206,184,.3)} .t.no{background:rgba(255,92,114,.22);box-shadow:inset 3px 0 var(--bad)}
   .t:disabled{cursor:default}
   #placement-section{margin-top:1.5rem}
   #placement-section h2{font-size:.9rem;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
-  #placement-bracket{display:flex;gap:1rem;overflow-x:auto;padding-bottom:1rem}
   table{width:100%;border-collapse:collapse}
   th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);font-size:.9rem}
   th{color:var(--dim);font-weight:600}
@@ -62,6 +64,7 @@
     <div class="tabs" id="sub-tabs">
       <button data-b="w" class="on">Playoffs</button><button data-b="l">Toilet Bowl</button>
     </div>
+    <p id="toilet-bowl-hint" class="hint" hidden>Pick the winner of each matchup; the losing team advances to the next round.</p>
     <div id="bracket"></div>
     <section id="placement-section" hidden>
       <h2>Placement games</h2>
@@ -109,23 +112,89 @@ function clean() { ["w", "l"].forEach(b => ordered(b).forEach(g => {
 const av = id => T[id]?.avatar ? `<img src="${CDN}${T[id].avatar}" alt="">` : `<span class="av"></span>`;
 function teamBtn(b, g, id) {
   if (id == null) return `<button class="t" disabled><span class="av"></span><span class="nm" style="color:var(--dim)">TBD</span></button>`;
-  const sel = winner(b, g) === id, done = g.w != null;
+  const pickedWinner = winner(b, g), sel = pickedWinner === id, done = g.w != null;
   const cls = sel ? (done ? (g.w === id ? "ok" : "no") : "sel") : "";
   return `<button class="t ${cls}" data-b="${b}" data-m="${g.m}" data-id="${id}" ${cfg.locked ? "disabled" : ""}>
-    ${av(id)}<span class="sd">${T[id].seed}</span><span class="nm">${esc(T[id].name)}</span></button>`;
+    ${av(id)}<span class="sd">${T[id].seed}</span><span class="nm">${esc(T[id].name)}</span>${b === "l" && pickedWinner != null && id !== pickedWinner ? `<span class="advance">Advances</span>` : ""}</button>`;
 }
 function renderBracket() {
   const games = ordered(cur);
   if (!games.length) { $("bracket").innerHTML = `<p class="hint">Sleeper hasn't published this bracket yet.</p>`; return; }
-  const renderRounds = list => [...new Set(list.map(g => g.r))].map(r =>
-    `<div class="round"><h3>Round ${r}</h3>` +
-    list.filter(g => g.r === r).map(g => { const [x, y] = parts(cur, g);
-      return `<div class="game">${g.p ? `<div class="lbl">Place ${g.p}</div>` : ""}${teamBtn(cur, g, x)}${teamBtn(cur, g, y)}</div>`; }).join("") +
-    `</div>`).join("");
+  const placeName = place => {
+    const suffix = place % 100 >= 11 && place % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[place % 10] || "th");
+    return `${place}${suffix} place`;
+  };
+  const toiletBowlPlaces = B.l.filter(g => g.p != null).sort((a, b) => a.p - b.p);
+  const toiletBowlSize = new Set(B.l.flatMap(g => [g.t1, g.t2]).filter(id => typeof id === "number")).size;
+  const matchTitle = g => {
+    if (cur !== "l") return g.p ? `Place ${g.p}` : "";
+    if (g.p != null) return `For ${placeName(g.p + toiletBowlSize)}`;
+    if (g.r === 1 && toiletBowlPlaces.length) {
+      const lastPlace = toiletBowlPlaces[toiletBowlPlaces.length - 1].p + toiletBowlSize;
+      return `Winner advances; loser plays for ${placeName(lastPlace)}`;
+    }
+    if (g.r === 2 && toiletBowlPlaces.length > 1) {
+      const winnerPlace = toiletBowlPlaces[0].p + toiletBowlSize;
+      const loserPlace = toiletBowlPlaces[1].p + toiletBowlSize;
+      return `Winner plays for ${placeName(winnerPlace)}; loser plays for ${placeName(loserPlace)}`;
+    }
+    return `Round ${g.r}`;
+  };
+  const cardRows = 14, rowGap = 3, rowHeight = 8, headingRows = 4;
+  const rowStep = cardRows + rowGap, allRounds = [...new Set(games.map(g => g.r))];
+  const positions = new Map(), firstRound = games.filter(g => g.r === allRounds[0]);
+  firstRound.forEach((g, i) => positions.set(g.m, headingRows + cardRows / 2 + i * rowStep));
+  allRounds.slice(1).forEach(round => {
+    const roundGames = games.filter(g => g.r === round);
+    const records = roundGames.map((g, i) => {
+      const parents = [1, 2].map(s => src(g, s)).filter(Boolean)
+        .map(f => f.w != null ? f.w : f.l).filter((m, n, ids) => ids.indexOf(m) === n);
+      const parentPositions = parents.map(m => positions.get(m)).filter(y => y != null);
+      const fallback = headingRows + cardRows / 2 +
+        (firstRound.length > 1 ? i * (firstRound.length - 1) * rowStep / Math.max(1, roundGames.length - 1) : 0);
+      return { g, parents, center: parentPositions.length
+        ? parentPositions.reduce((sum, y) => sum + y, 0) / parentPositions.length
+        : fallback };
+    });
+    const groups = new Map();
+    records.forEach(record => {
+      const key = record.parents.length ? record.parents.slice().sort((a, b) => a - b).join(",") : `game-${record.g.m}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(record);
+    });
+    groups.forEach(group => group.forEach((record, i) =>
+      positions.set(record.g.m, record.center + (i - (group.length - 1) / 2) * rowStep)));
+  });
+  const gridRows = Math.ceil(Math.max(...Array.from(positions.values())) + cardRows / 2 + 1);
+  const renderRounds = list => {
+    const rounds = [...new Set(list.map(g => g.r))];
+    const columnFor = new Map(rounds.map((r, i) => [r, i]));
+    const visible = new Set(list.map(g => g.m));
+    const width = rounds.length * 210 + Math.max(0, rounds.length - 1) * 16;
+    const height = gridRows * rowHeight;
+    const paths = list.flatMap(g => [1, 2].map(s => {
+      const f = src(g, s);
+      if (!f) return "";
+      const parentId = f.w != null ? f.w : f.l, parent = byM[cur][parentId];
+      if (!parent || !visible.has(parentId) || !columnFor.has(parent.r)) return "";
+      const x1 = columnFor.get(parent.r) * 226 + 210, x2 = columnFor.get(g.r) * 226;
+      const y1 = positions.get(parentId) * rowHeight, y2 = positions.get(g.m) * rowHeight;
+      const mid = (x1 + x2) / 2;
+      return `<path d="M${x1} ${y1} H${mid} V${y2} H${x2}"/>`;
+    })).join("");
+    return `<svg class="bracket-connectors" width="${width}" height="${height}" aria-hidden="true">${paths}</svg>` +
+      rounds.map(r => `<div class="round" style="grid-template-rows:repeat(${gridRows},${rowHeight}px);height:${height}px"><h3>Round ${r}</h3>` +
+        list.filter(g => g.r === r).sort((a, b) => positions.get(a.m) - positions.get(b.m)).map(g => {
+          const [x, y] = parts(cur, g), title = matchTitle(g);
+          const row = Math.max(headingRows + 1, Math.round(positions.get(g.m) - cardRows / 2 + 1));
+          return `<div class="game" style="grid-row:${row} / span ${cardRows}">${title ? `<div class="lbl">${title}</div>` : ""}${teamBtn(cur, g, x)}${teamBtn(cur, g, y)}</div>`;
+        }).join("") + `</div>`).join("");
+  };
   const mainGames = games.filter(g => !g.p), placementGames = games.filter(g => g.p);
   $("bracket").innerHTML = renderRounds(mainGames);
   $("placement-bracket").innerHTML = renderRounds(placementGames);
   $("placement-section").hidden = !placementGames.length;
+  $("toilet-bowl-hint").hidden = cur !== "l";
   $("save").disabled = cfg.locked;
 }
 
