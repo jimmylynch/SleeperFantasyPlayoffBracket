@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playoff Bracket</title>
+<style>
+  :root{--bg:#0e111a;--card:#1a1f2e;--line:#2a3044;--txt:#e8ebf4;--dim:#8d95ad;--acc:#00ceb8;--bad:#ff5c72}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:Inter,system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:.7rem;padding:.8rem 1rem;background:var(--card);border-bottom:1px solid var(--line)}
+  header img{width:36px;height:36px;border-radius:8px}
+  header h1{font-size:1.05rem;margin:0}
+  main{max-width:1100px;margin:0 auto;padding:1rem}
+  .tabs{display:flex;gap:.4rem;margin:.2rem 0 1rem}
+  .tabs button{background:none;border:0;color:var(--dim);font:600 .95rem inherit;padding:.5rem .9rem;border-radius:20px;cursor:pointer}
+  .tabs button.on{background:var(--acc);color:#04201d}
+  #banner{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.7rem 1rem;margin-bottom:1rem}
+  #cd{font-weight:700;color:var(--acc);font-size:1.15rem}
+  input,select,.btn{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:.6rem .8rem;font:inherit;margin:.2rem .3rem .2rem 0}
+  .btn{background:var(--acc);color:#04201d;font-weight:700;cursor:pointer;border:0}
+  .btn:disabled{opacity:.4;cursor:default}
+  .hint{color:var(--dim);font-size:.85rem}
+  #bracket{display:flex;gap:1rem;overflow-x:auto;padding-bottom:1rem}
+  .round{min-width:210px;display:flex;flex-direction:column;justify-content:space-around;gap:.6rem}
+  .round h3{margin:0;font-size:.8rem;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  .game{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .game .lbl{font-size:.7rem;color:var(--dim);padding:.3rem .6rem;border-bottom:1px solid var(--line)}
+  .t{display:flex;align-items:center;gap:.5rem;width:100%;background:none;border:0;color:var(--txt);padding:.5rem .6rem;text-align:left;font:inherit;cursor:pointer}
+  .t+.t{border-top:1px solid var(--line)}
+  .t img,.av{width:24px;height:24px;border-radius:50%;background:var(--line);flex:none}
+  .t .sd{color:var(--dim);font-size:.75rem;width:1.2rem}
+  .t .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .t.sel{background:rgba(0,206,184,.16);box-shadow:inset 3px 0 var(--acc)}
+  .t.ok{background:rgba(0,206,184,.3)} .t.no{background:rgba(255,92,114,.22);box-shadow:inset 3px 0 var(--bad)}
+  .t:disabled{cursor:default}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);font-size:.9rem}
+  th{color:var(--dim);font-weight:600}
+  .pg{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:1rem;padding:.6rem}
+  .pg h4{margin:.2rem .3rem .5rem}
+  .good{color:var(--acc)} .bad{color:var(--bad)}
+</style></head>
+<body>
+<header><img id="logo" alt=""><h1 id="title">Playoff Bracket</h1></header>
+<main>
+  <div id="banner">Loading…</div>
+  <div class="tabs" id="main-tabs" hidden>
+    <button data-v="brackets" class="on">My Bracket</button>
+    <button data-v="picks" id="picks-tab" hidden>Everyone's Picks</button>
+  </div>
+
+  <section id="login" hidden>
+    <select id="team"></select>
+    <input id="pin" type="password" placeholder="PIN (4+ characters)">
+    <button class="btn" id="go">Open my bracket</button>
+    <p class="hint">First time? Pick your team and choose a PIN. You'll need the same PIN to edit later.</p>
+  </section>
+
+  <section id="v-brackets" hidden>
+    <div class="tabs" id="sub-tabs">
+      <button data-b="w" class="on">Playoffs</button><button data-b="l">Toilet Bowl</button>
+    </div>
+    <div id="bracket"></div>
+    <button class="btn" id="save">Save brackets</button> <span id="msg" class="hint"></span>
+  </section>
+
+  <section id="v-picks" hidden></section>
+</main>
+
+<script>
+const LEAGUE_ID = "1362759170759077888";
+const API_URL = "https://script.google.com/macros/s/AKfycbzCZKOoPnIVT0e7Y7Sf1epYT6ZkczACmJf6P2lfjU62WVTB8RIhH8UD7UL4iDP8j7ar/exec";   // Apps Script web app URL (ends in /exec)
+const SL = "https://api.sleeper.app/v1", CDN = "https://sleepercdn.com/avatars/thumbs/";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const j = (u, o) => fetch(u, o).then(r => r.json());
+
+let cfg, B = { w: [], l: [] }, byM = { w: {}, l: {} }, T = {}, picks = {}, who, pin, cur = "w";
+
+// ---------- bracket logic (driven by Sleeper's own bracket structure) ----------
+const src = (g, s) => { const f = g["t" + s + "_from"]; if (f) return f; const t = g["t" + s]; return t && typeof t === "object" ? t : null; };
+function slot(b, g, s) {
+  const f = src(g, s);
+  if (f) {
+    const k = f.w != null ? f.w : f.l, pg = byM[b][k], wn = winner(b, pg);
+    if (f.w != null) return wn;
+    const [x, y] = parts(b, pg);
+    return wn == null ? null : (wn === x ? y : x);       // toilet bowl: the loser advances
+  }
+  const t = g["t" + s]; return typeof t === "number" ? t : null;
+}
+const parts = (b, g) => [slot(b, g, 1), slot(b, g, 2)];
+function winner(b, g) {
+  const p = picks[b + ":" + g.m], [x, y] = parts(b, g);
+  return p != null && (p === x || p === y) ? p : null;
+}
+const ordered = b => [...B[b]].sort((a, c) => a.r - c.r || a.m - c.m);
+function clean() { ["w", "l"].forEach(b => ordered(b).forEach(g => {
+  const k = b + ":" + g.m, [x, y] = parts(b, g);
+  if (picks[k] != null && picks[k] !== x && picks[k] !== y) delete picks[k]; })); }
+
+// ---------- rendering ----------
+const av = id => T[id]?.avatar ? `<img src="${CDN}${T[id].avatar}" alt="">` : `<span class="av"></span>`;
+function teamBtn(b, g, id) {
+  if (id == null) return `<button class="t" disabled><span class="av"></span><span class="nm" style="color:var(--dim)">TBD</span></button>`;
+  const sel = winner(b, g) === id, done = g.w != null;
+  const cls = sel ? (done ? (g.w === id ? "ok" : "no") : "sel") : "";
+  return `<button class="t ${cls}" data-b="${b}" data-m="${g.m}" data-id="${id}" ${cfg.locked ? "disabled" : ""}>
+    ${av(id)}<span class="sd">${T[id].seed}</span><span class="nm">${esc(T[id].name)}</span></button>`;
+}
+function renderBracket() {
+  const games = ordered(cur);
+  if (!games.length) { $("bracket").innerHTML = `<p class="hint">Sleeper hasn't published this bracket yet.</p>`; return; }
+  const rounds = [...new Set(games.map(g => g.r))];
+  $("bracket").innerHTML = rounds.map(r => `<div class="round"><h3>Round ${r}</h3>` +
+    games.filter(g => g.r === r).map(g => { const [x, y] = parts(cur, g);
+      return `<div class="game">${g.p ? `<div class="lbl">Place ${g.p}</div>` : ""}${teamBtn(cur, g, x)}${teamBtn(cur, g, y)}</div>`; }).join("") +
+    `</div>`).join("");
+  $("save").disabled = cfg.locked;
+}
+
+function renderPicks() {
+  if (!cfg.locked || !cfg.entries) return;
+  const pts = {};
+  cfg.entries.forEach(e => { pts[e.team] = 0; ["w", "l"].forEach(b => B[b].forEach(g => {
+    if (g.w != null && e.picks[b + ":" + g.m] === g.w) pts[e.team] += 2 ** (g.r - 1); })); });
+  const nm = id => (T[id] ? esc(T[id].name) : "—");
+  let h = `<div class="pg"><h4>Leaderboard</h4><table><tr><th>Manager</th><th>Points</th></tr>` +
+    cfg.entries.slice().sort((a, c) => pts[c.team] - pts[a.team]).map(e => `<tr><td>${nm(e.team)}</td><td>${pts[e.team]}</td></tr>`).join("") + `</table></div>`;
+  ["w", "l"].forEach(b => { h += `<h3>${b === "w" ? "Playoffs" : "Toilet Bowl"}</h3>`;
+    ordered(b).forEach(g => {
+      const a = typeof g.t1 === "number" ? nm(g.t1) : "TBD", c = typeof g.t2 === "number" ? nm(g.t2) : "TBD";
+      h += `<div class="pg"><h4>Round ${g.r} · ${a} vs ${c}${g.w != null ? ` — winner: ${nm(g.w)}` : ""}</h4><table><tr><th>Manager</th><th>Pick</th><th></th></tr>` +
+        cfg.entries.map(e => { const p = e.picks[b + ":" + g.m];
+          const mark = g.w == null ? "" : p === g.w ? `<span class="good">✓</span>` : `<span class="bad">✗</span>`;
+          return `<tr><td>${nm(e.team)}</td><td>${nm(p)}</td><td>${mark}</td></tr>`; }).join("") + `</table></div>`; }); });
+  $("v-picks").innerHTML = h;
+}
+
+// ---------- page flow ----------
+function showLockState() {
+  const when = new Date(cfg.lockTime).toLocaleString();
+  $("banner").innerHTML = cfg.locked
+    ? "Brackets are locked. Check the <b>Everyone's Picks</b> tab to see every manager's picks."
+    : `Brackets lock on ${esc(when)}.<div id="cd"></div>`;
+  $("picks-tab").hidden = !cfg.locked;
+  if (cfg.locked) renderPicks();
+}
+async function init() {
+  const [league, users, rosters, w, l, c] = await Promise.all([
+    j(`${SL}/league/${LEAGUE_ID}`), j(`${SL}/league/${LEAGUE_ID}/users`), j(`${SL}/league/${LEAGUE_ID}/rosters`),
+    j(`${SL}/league/${LEAGUE_ID}/winners_bracket`), j(`${SL}/league/${LEAGUE_ID}/losers_bracket`), j(API_URL)]);
+  cfg = c; B = { w: w || [], l: l || [] };
+  ["w", "l"].forEach(b => B[b].forEach(g => (byM[b][g.m] = g)));
+  $("title").textContent = league.name; document.title = league.name;
+  if (league.avatar) $("logo").src = CDN + league.avatar; else $("logo").hidden = true;
+
+  const uBy = Object.fromEntries(users.map(u => [u.user_id, u]));
+  const rank = rosters.slice().sort((a, b) => (b.settings.wins - a.settings.wins) ||
+    ((b.settings.fpts + b.settings.fpts_decimal / 100) - (a.settings.fpts + a.settings.fpts_decimal / 100)));
+  rank.forEach((r, i) => { const u = uBy[r.owner_id] || {};
+    T[r.roster_id] = { name: u.metadata?.team_name || u.display_name || "Team " + r.roster_id, avatar: u.avatar, seed: i + 1 }; });
+
+  $("team").innerHTML = rosters.map(r => `<option value="${r.roster_id}">${esc(T[r.roster_id].name)}${cfg.submitted.includes(String(r.roster_id)) ? " ✓" : ""}</option>`).join("");
+  showLockState(); $("login").hidden = false; $("main-tabs").hidden = false;
+  setInterval(tick, 1000);
+}
+async function tick() {
+  const ms = Date.parse(cfg.lockTime) - Date.now();
+  if (!cfg.locked && ms <= 0) {                 // lock just happened: reload config so the Picks tab appears
+    cfg = await j(API_URL); showLockState(); if (!$("v-brackets").hidden) renderBracket(); return;
+  }
+  const el = $("cd"); if (!el || cfg.locked) return;
+  el.textContent = `Locks in ${Math.floor(ms / 864e5)}d ${Math.floor(ms / 36e5) % 24}h ${Math.floor(ms / 6e4) % 60}m ${Math.floor(ms / 1e3) % 60}s`;
+}
+
+$("go").onclick = async () => {
+  who = $("team").value; pin = $("pin").value;
+  if (pin.length < 4) return alert("PIN must be at least 4 characters.");
+  const r = await j(API_URL, { method: "POST", body: JSON.stringify({ action: "load", team: who, pin }) });
+  if (r.error) return alert(r.error);
+  picks = r.picks || {}; clean();
+  $("login").hidden = true; $("v-brackets").hidden = false; renderBracket();
+};
+$("bracket").onclick = e => {
+  const t = e.target.closest(".t[data-id]"); if (!t) return;
+  picks[t.dataset.b + ":" + t.dataset.m] = Number(t.dataset.id); clean(); renderBracket();
+};
+$("sub-tabs").onclick = e => { const b = e.target.dataset.b; if (!b) return; cur = b;
+  [...$("sub-tabs").children].forEach(x => x.classList.toggle("on", x.dataset.b === b)); renderBracket(); };
+$("main-tabs").onclick = e => { const v = e.target.dataset.v; if (!v) return;
+  [...$("main-tabs").children].forEach(x => x.classList.toggle("on", x.dataset.v === v));
+  $("v-picks").hidden = v !== "picks"; $("v-brackets").hidden = v !== "brackets" || !who; $("login").hidden = v !== "brackets" || !!who; };
+$("save").onclick = async () => {
+  for (const b of ["w", "l"]) for (const g of B[b]) if (winner(b, g) == null) { $("msg").textContent = "Pick a winner for every game in both brackets first."; return; }
+  $("msg").textContent = "Saving…";
+  const r = await j(API_URL, { method: "POST", body: JSON.stringify({ action: "save", team: who, pin, picks }) });
+  $("msg").textContent = r.error || "Saved! You can edit until the lock.";
+};
+init().catch(() => ($("banner").textContent = "Couldn't load the league or the server."));
+</script>
+</body></html>
