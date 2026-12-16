@@ -33,7 +33,7 @@ export default {
 
       if (req.method === 'GET') return out({
         locked, lockTime: env.LOCK_TIME, submitted: rows.map(r => String(r.v[0])),
-        entries: locked ? rows.map(r => ({ team: String(r.v[0]), picks: JSON.parse(r.v[2] || '{}') })) : undefined });
+        entries: rows.map(r => ({ team: String(r.v[0]), picks: JSON.parse(r.v[2] || '{}') })) });
 
       const b = await req.json(), team = String(b.team), pin = String(b.pin || '');
       if (pin.length < 4) return out({ error: 'PIN must be at least 4 characters.' });
