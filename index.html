@@ -19,19 +19,19 @@
   .btn{background:var(--acc);color:#04201d;font-weight:700;cursor:pointer;border:0}
   .btn:disabled{opacity:.4;cursor:default}
   .hint{color:var(--dim);font-size:.85rem}
-  #bracket,#placement-bracket{position:relative;display:flex;align-items:flex-start;gap:1rem;overflow-x:auto;padding-bottom:1rem}
-  .round{position:relative;z-index:1;flex:0 0 210px;display:grid;align-content:start}
-  .round h3{position:absolute;top:0;left:0;margin:0;font-size:.8rem;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
-  .bracket-connectors{position:absolute;top:0;left:0;z-index:0;pointer-events:none;overflow:visible}
-  .bracket-connectors path{fill:none;stroke:var(--line);stroke-width:2}
-  .game{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  #bracket,#placement-bracket{display:flex;gap:1rem;overflow-x:auto;padding-bottom:1rem}
+  .round{display:grid;grid-template-columns:max-content;align-content:start;flex:0 0 auto;width:max-content;min-width:210px}
+  .round h3{grid-row:1;margin:0 0 .5rem;font-size:.8rem;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  .game{align-self:center;width:max-content;min-width:210px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .consolation-game{flex:0 0 auto}
   .game .lbl{font-size:.7rem;color:var(--dim);padding:.3rem .6rem;border-bottom:1px solid var(--line)}
-  .t{display:flex;align-items:center;gap:.5rem;width:100%;background:none;border:0;color:var(--txt);padding:.5rem .6rem;text-align:left;font:inherit;cursor:pointer}
+  .t{display:flex;align-items:center;gap:.5rem;width:max-content;min-width:100%;background:none;border:0;color:var(--txt);padding:.5rem .6rem;text-align:left;font:inherit;cursor:pointer}
   .t+.t{border-top:1px solid var(--line)}
   .t img,.av{width:24px;height:24px;border-radius:50%;background:var(--line);flex:none}
   .t .sd{color:var(--dim);font-size:.75rem;width:1.2rem}
-  .t .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .t .nm{flex:none;white-space:nowrap}
   .t .advance{color:var(--acc);font-size:.7rem;font-weight:700}
+  .t .advance.loser{color:var(--bad)}
   .t.sel{background:rgba(0,206,184,.16);box-shadow:inset 3px 0 var(--acc)}
   .t.ok{background:rgba(0,206,184,.3)} .t.no{background:rgba(255,92,114,.22);box-shadow:inset 3px 0 var(--bad)}
   .t:disabled{cursor:default}
@@ -64,10 +64,10 @@
     <div class="tabs" id="sub-tabs">
       <button data-b="w" class="on">Playoffs</button><button data-b="l">Toilet Bowl</button>
     </div>
-    <p id="toilet-bowl-hint" class="hint" hidden>Pick the winner of each matchup; the losing team advances to the next round.</p>
+    <p id="toilet-bowl-hint" class="hint" hidden>Pick the team you think will win; that team moves to Consolation while the other team advances in the Toilet Bowl.</p>
     <div id="bracket"></div>
     <section id="placement-section" hidden>
-      <h2>Placement games</h2>
+      <h2>Consolation Games</h2>
       <div id="placement-bracket"></div>
     </section>
     <button class="btn" id="save">Save brackets</button> <span id="msg" class="hint"></span>
@@ -92,9 +92,11 @@ function slot(b, g, s) {
   const f = src(g, s);
   if (f) {
     const k = f.w != null ? f.w : f.l, pg = byM[b][k], wn = winner(b, pg);
-    if (f.w != null) return wn;
     const [x, y] = parts(b, pg);
-    return wn == null ? null : (wn === x ? y : x);       // toilet bowl: the loser advances
+    if (wn == null) return null;
+    const loser = wn === x ? y : x;
+    if (b === "l") return f.w != null ? loser : wn;
+    return f.w != null ? wn : loser;
   }
   const t = g["t" + s]; return typeof t === "number" ? t : null;
 }
@@ -114,85 +116,145 @@ function teamBtn(b, g, id) {
   if (id == null) return `<button class="t" disabled><span class="av"></span><span class="nm" style="color:var(--dim)">TBD</span></button>`;
   const pickedWinner = winner(b, g), sel = pickedWinner === id, done = g.w != null;
   const cls = sel ? (done ? (g.w === id ? "ok" : "no") : "sel") : "";
+  let outcome = "";
+  if (b === "l" && g.p === 1 && pickedWinner != null) {
+    outcome = sel ? `<span class="advance">11th</span>` : `<span class="advance loser">LOSER</span>`;
+  } else if (b === "l" && pickedWinner != null) {
+    const goesToConsolation = B.l.some(next => next.p != null && [1, 2].some(s => {
+      const f = src(next, s); return f && f.l === g.m;
+    }));
+    const advancesInBracket = B.l.some(next => (next.p == null || next.p === 1) && [1, 2].some(s => {
+      const f = src(next, s); return f && f.w === g.m;
+    }));
+    if (sel && goesToConsolation) outcome = `<span class="advance">Consolation</span>`;
+    else if (!sel && advancesInBracket) outcome = `<span class="advance">Advances</span>`;
+  }
   return `<button class="t ${cls}" data-b="${b}" data-m="${g.m}" data-id="${id}" ${cfg.locked ? "disabled" : ""}>
-    ${av(id)}<span class="sd">${T[id].seed}</span><span class="nm">${esc(T[id].name)}</span>${b === "l" && pickedWinner != null && id !== pickedWinner ? `<span class="advance">Advances</span>` : ""}</button>`;
+    ${av(id)}<span class="sd">${T[id].seed}</span><span class="nm">${esc(T[id].name)}</span>${outcome}</button>`;
 }
 function renderBracket() {
   const games = ordered(cur);
   if (!games.length) { $("bracket").innerHTML = `<p class="hint">Sleeper hasn't published this bracket yet.</p>`; return; }
+  const mainGames = games.filter(g => g.p !== 3 && g.p !== 5);
+  const placementGames = games.filter(g => g.p === 3 || g.p === 5);
   const placeName = place => {
     const suffix = place % 100 >= 11 && place % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[place % 10] || "th");
     return `${place}${suffix} place`;
   };
-  const toiletBowlPlaces = B.l.filter(g => g.p != null).sort((a, b) => a.p - b.p);
+  const firstRoundNumber = Math.min(...games.map(g => g.r)), mainIds = new Set(mainGames.map(g => g.m));
+  const byeEntries = [];
+  mainGames.filter(g => g.r > firstRoundNumber).forEach(g => [1, 2].forEach(s => {
+    const id = g["t" + s];
+    if (!src(g, s) && typeof id === "number") {
+      const key = `${g.m}:${s}`, other = src(g, s === 1 ? 2 : 1);
+      byeEntries.push({ game: g, side: s, id, key, parent: other ? (other.w != null ? other.w : other.l) : g.m });
+    }
+  }));
+  byeEntries.sort((a, b) => a.game.m - b.game.m || a.side - b.side);
+  const byeNumbers = new Map(byeEntries.map((entry, i) => [entry.key, i + 1]));
   const toiletBowlSize = new Set(B.l.flatMap(g => [g.t1, g.t2]).filter(id => typeof id === "number")).size;
   const matchTitle = g => {
-    if (cur !== "l") return g.p ? `Place ${g.p}` : "";
-    if (g.p != null) return `For ${placeName(g.p + toiletBowlSize)}`;
-    if (g.r === 1 && toiletBowlPlaces.length) {
-      const lastPlace = toiletBowlPlaces[toiletBowlPlaces.length - 1].p + toiletBowlSize;
-      return `Winner advances; loser plays for ${placeName(lastPlace)}`;
+    if (g.p != null) {
+      const place = cur === "l" ? ({ 1: 11, 3: 9, 5: 7 }[g.p] || g.p + toiletBowlSize) : g.p;
+      return `For ${placeName(place)}`;
     }
-    if (g.r === 2 && toiletBowlPlaces.length > 1) {
-      const winnerPlace = toiletBowlPlaces[0].p + toiletBowlSize;
-      const loserPlace = toiletBowlPlaces[1].p + toiletBowlSize;
-      return `Winner plays for ${placeName(winnerPlace)}; loser plays for ${placeName(loserPlace)}`;
-    }
-    return `Round ${g.r}`;
+    const sides = [1, 2].map(s => {
+      const f = src(g, s);
+      if (f) {
+        const winnerAdvances = cur === "l" ? f.l != null : f.w != null;
+        return `Match ${f.w != null ? f.w : f.l} ${winnerAdvances ? "Winner" : "Loser"}`;
+      }
+      return byeNumbers.has(`${g.m}:${s}`) ? `Bye ${byeNumbers.get(`${g.m}:${s}`)}` : null;
+    }).filter(Boolean).sort((a, b) => Number(a.startsWith("Bye")) - Number(b.startsWith("Bye")));
+    return sides.length ? sides.join(" vs ") : `Match ${g.m}`;
   };
-  const cardRows = 14, rowGap = 3, rowHeight = 8, headingRows = 4;
-  const rowStep = cardRows + rowGap, allRounds = [...new Set(games.map(g => g.r))];
-  const positions = new Map(), firstRound = games.filter(g => g.r === allRounds[0]);
-  firstRound.forEach((g, i) => positions.set(g.m, headingRows + cardRows / 2 + i * rowStep));
-  allRounds.slice(1).forEach(round => {
-    const roundGames = games.filter(g => g.r === round);
-    const records = roundGames.map((g, i) => {
-      const parents = [1, 2].map(s => src(g, s)).filter(Boolean)
-        .map(f => f.w != null ? f.w : f.l).filter((m, n, ids) => ids.indexOf(m) === n);
-      const parentPositions = parents.map(m => positions.get(m)).filter(y => y != null);
-      const fallback = headingRows + cardRows / 2 +
-        (firstRound.length > 1 ? i * (firstRound.length - 1) * rowStep / Math.max(1, roundGames.length - 1) : 0);
-      return { g, parents, center: parentPositions.length
-        ? parentPositions.reduce((sum, y) => sum + y, 0) / parentPositions.length
-        : fallback };
-    });
-    const groups = new Map();
-    records.forEach(record => {
-      const key = record.parents.length ? record.parents.slice().sort((a, b) => a - b).join(",") : `game-${record.g.m}`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(record);
-    });
-    groups.forEach(group => group.forEach((record, i) =>
-      positions.set(record.g.m, record.center + (i - (group.length - 1) / 2) * rowStep)));
+  const firstRound = mainGames.filter(g => g.r === firstRoundNumber);
+  const leaves = [
+    ...firstRound.map(g => ({ kind: "game", game: g, order: g.m, side: 0 })),
+    ...byeEntries.map(entry => ({ kind: "bye", entry, order: entry.parent, side: entry.side }))
+  ].sort((a, b) => a.order - b.order || a.side - b.side || (a.kind === b.kind ? 0 : a.kind === "game" ? -1 : 1));
+  const leafSlot = new Map(), spacerSlots = new Set();
+  let slot = 0;
+  leaves.forEach((leaf, i) => {
+    if (i) {
+      const previous = leaves[i - 1];
+      if (previous.kind === "game" && leaf.kind === "bye" && previous.order === leaf.order) {
+        slot += 2;
+        spacerSlots.add(slot - 1);
+      } else slot++;
+    }
+    if (leaf.kind === "game") leafSlot.set(`game:${leaf.game.m}`, slot);
+    else leafSlot.set(leaf.entry.key, slot);
   });
-  const gridRows = Math.ceil(Math.max(...Array.from(positions.values())) + cardRows / 2 + 1);
+  const slotCount = Math.max(1, slot + 1);
+  const gridRows = ["auto", ...Array.from({ length: slotCount }, (_, i) => spacerSlots.has(i) ? "1rem" : "6.5rem")].join(" ");
+  const leafCache = new Map();
+  function leafSlots(g) {
+    if (leafCache.has(g.m)) return leafCache.get(g.m);
+    let slots;
+    if (g.r === firstRoundNumber) slots = [leafSlot.get(`game:${g.m}`)].filter(Number.isInteger);
+    else slots = [1, 2].flatMap(s => {
+      const f = src(g, s);
+      if (f) {
+        const parent = byM[cur][f.w != null ? f.w : f.l];
+        return parent ? leafSlots(parent) : [];
+      }
+      const slot = leafSlot.get(`${g.m}:${s}`);
+      return slot == null ? [] : [slot];
+    });
+    slots = [...new Set(slots)];
+    leafCache.set(g.m, slots);
+    return slots;
+  }
+  const gridPosition = g => {
+    const slots = leafSlots(g);
+    const start = slots.length ? Math.min(...slots) : 0;
+    const span = slots.length ? Math.max(...slots) - start + 1 : 1;
+    return { row: 2 + start, span };
+  };
+  const byeCard = entry => `<div class="game"><div class="lbl">Bye ${byeNumbers.get(entry.key)}</div>` +
+    `<button class="t" disabled>${av(entry.id)}<span class="sd">${T[entry.id].seed}</span><span class="nm">${esc(T[entry.id].name)}</span></button></div>`;
   const renderRounds = list => {
     const rounds = [...new Set(list.map(g => g.r))];
-    const columnFor = new Map(rounds.map((r, i) => [r, i]));
-    const visible = new Set(list.map(g => g.m));
-    const width = rounds.length * 210 + Math.max(0, rounds.length - 1) * 16;
-    const height = gridRows * rowHeight;
-    const paths = list.flatMap(g => [1, 2].map(s => {
-      const f = src(g, s);
-      if (!f) return "";
-      const parentId = f.w != null ? f.w : f.l, parent = byM[cur][parentId];
-      if (!parent || !visible.has(parentId) || !columnFor.has(parent.r)) return "";
-      const x1 = columnFor.get(parent.r) * 226 + 210, x2 = columnFor.get(g.r) * 226;
-      const y1 = positions.get(parentId) * rowHeight, y2 = positions.get(g.m) * rowHeight;
-      const mid = (x1 + x2) / 2;
-      return `<path d="M${x1} ${y1} H${mid} V${y2} H${x2}"/>`;
-    })).join("");
-    return `<svg class="bracket-connectors" width="${width}" height="${height}" aria-hidden="true">${paths}</svg>` +
-      rounds.map(r => `<div class="round" style="grid-template-rows:repeat(${gridRows},${rowHeight}px);height:${height}px"><h3>Round ${r}</h3>` +
-        list.filter(g => g.r === r).sort((a, b) => positions.get(a.m) - positions.get(b.m)).map(g => {
-          const [x, y] = parts(cur, g), title = matchTitle(g);
-          const row = Math.max(headingRows + 1, Math.round(positions.get(g.m) - cardRows / 2 + 1));
-          return `<div class="game" style="grid-row:${row} / span ${cardRows}">${title ? `<div class="lbl">${title}</div>` : ""}${teamBtn(cur, g, x)}${teamBtn(cur, g, y)}</div>`;
-        }).join("") + `</div>`).join("");
+    const roundName = (r, i) => cur === "w"
+      ? ["Round 1", "Semifinals", "Championship"][i] || `Round ${r}`
+      : `Round ${r}`;
+    return rounds.map(r => {
+      const roundIndex = rounds.indexOf(r);
+      const entries = [
+        ...list.filter(g => g.r === r).map(g => ({ kind: "game", game: g, position: gridPosition(g) })),
+        ...(r === firstRoundNumber ? byeEntries.filter(entry => mainIds.has(entry.game.m))
+          .map(entry => ({ kind: "bye", entry, position: { row: 2 + leafSlot.get(entry.key), span: 1 } })) : [])
+      ].sort((a, b) => a.position.row - b.position.row);
+      return `<div class="round" style="grid-template-rows:${gridRows}"><h3>${roundName(r, roundIndex)}</h3>` +
+        entries.map(entry => {
+          if (entry.kind === "bye") return `<div style="grid-row:${entry.position.row} / span 1">${byeCard(entry.entry)}</div>`;
+          const [x, y] = parts(cur, entry.game);
+          return `<div class="game" style="grid-row:${entry.position.row} / span ${entry.position.span}">` +
+            `<div class="lbl">${matchTitle(entry.game)}</div>${teamBtn(cur, entry.game, x)}${teamBtn(cur, entry.game, y)}</div>`;
+        }).join("") + `</div>`;
+    }).join("");
   };
-  const mainGames = games.filter(g => !g.p), placementGames = games.filter(g => g.p);
   $("bracket").innerHTML = renderRounds(mainGames);
-  $("placement-bracket").innerHTML = renderRounds(placementGames);
+  $("placement-bracket").innerHTML = placementGames.map(g => {
+    const [x, y] = parts(cur, g);
+    return `<div class="game consolation-game"><div class="lbl">${matchTitle(g)}</div>${teamBtn(cur, g, x)}${teamBtn(cur, g, y)}</div>`;
+  }).join("");
+  const cards = [...document.querySelectorAll("#bracket .game, #placement-bracket .game")];
+  const buttonWidth = button => {
+    const style = getComputedStyle(button), children = [...button.children];
+    return children.reduce((width, child) => width + child.getBoundingClientRect().width, 0) +
+      parseFloat(style.columnGap) * Math.max(0, children.length - 1) +
+      parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  };
+  const cardWidth = Math.max(210, ...cards.map(card => Math.ceil(Math.max(card.scrollWidth,
+    ...[...card.querySelectorAll(".t")].map(buttonWidth)))));
+  document.querySelectorAll("#bracket .round").forEach(round => {
+    round.style.width = `${cardWidth}px`;
+    round.style.flexBasis = `${cardWidth}px`;
+    round.style.gridTemplateColumns = `minmax(0, ${cardWidth}px)`;
+  });
+  cards.forEach(card => { card.style.width = `${cardWidth}px`; });
   $("placement-section").hidden = !placementGames.length;
   $("toilet-bowl-hint").hidden = cur !== "l";
   $("save").disabled = cfg.locked;
@@ -261,10 +323,12 @@ $("go").onclick = async () => {
   picks = r.picks || {}; clean();
   $("login").hidden = true; $("v-brackets").hidden = false; renderBracket();
 };
-$("bracket").onclick = e => {
+const handleBracketPick = e => {
   const t = e.target.closest(".t[data-id]"); if (!t) return;
   picks[t.dataset.b + ":" + t.dataset.m] = Number(t.dataset.id); clean(); renderBracket();
 };
+$("bracket").onclick = handleBracketPick;
+$("placement-bracket").onclick = handleBracketPick;
 $("sub-tabs").onclick = e => { const b = e.target.dataset.b; if (!b) return; cur = b;
   [...$("sub-tabs").children].forEach(x => x.classList.toggle("on", x.dataset.b === b)); renderBracket(); };
 $("main-tabs").onclick = e => { const v = e.target.dataset.v; if (!v) return;
