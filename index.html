@@ -32,6 +32,9 @@
   .t.sel{background:rgba(0,206,184,.16);box-shadow:inset 3px 0 var(--acc)}
   .t.ok{background:rgba(0,206,184,.3)} .t.no{background:rgba(255,92,114,.22);box-shadow:inset 3px 0 var(--bad)}
   .t:disabled{cursor:default}
+  #placement-section{margin-top:1.5rem}
+  #placement-section h2{font-size:.9rem;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  #placement-bracket{display:flex;gap:1rem;overflow-x:auto;padding-bottom:1rem}
   table{width:100%;border-collapse:collapse}
   th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);font-size:.9rem}
   th{color:var(--dim);font-weight:600}
@@ -60,6 +63,10 @@
       <button data-b="w" class="on">Playoffs</button><button data-b="l">Toilet Bowl</button>
     </div>
     <div id="bracket"></div>
+    <section id="placement-section" hidden>
+      <h2>Placement games</h2>
+      <div id="placement-bracket"></div>
+    </section>
     <button class="btn" id="save">Save brackets</button> <span id="msg" class="hint"></span>
   </section>
 
@@ -110,11 +117,15 @@ function teamBtn(b, g, id) {
 function renderBracket() {
   const games = ordered(cur);
   if (!games.length) { $("bracket").innerHTML = `<p class="hint">Sleeper hasn't published this bracket yet.</p>`; return; }
-  const rounds = [...new Set(games.map(g => g.r))];
-  $("bracket").innerHTML = rounds.map(r => `<div class="round"><h3>Round ${r}</h3>` +
-    games.filter(g => g.r === r).map(g => { const [x, y] = parts(cur, g);
+  const renderRounds = list => [...new Set(list.map(g => g.r))].map(r =>
+    `<div class="round"><h3>Round ${r}</h3>` +
+    list.filter(g => g.r === r).map(g => { const [x, y] = parts(cur, g);
       return `<div class="game">${g.p ? `<div class="lbl">Place ${g.p}</div>` : ""}${teamBtn(cur, g, x)}${teamBtn(cur, g, y)}</div>`; }).join("") +
     `</div>`).join("");
+  const mainGames = games.filter(g => !g.p), placementGames = games.filter(g => g.p);
+  $("bracket").innerHTML = renderRounds(mainGames);
+  $("placement-bracket").innerHTML = renderRounds(placementGames);
+  $("placement-section").hidden = !placementGames.length;
   $("save").disabled = cfg.locked;
 }
 
